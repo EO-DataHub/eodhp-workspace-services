@@ -27,7 +27,7 @@ type WorkspaceDBInterface interface {
 	CreateAccount(req *ws_services.Account) (*ws_services.Account, error)
 	UpdateAccount(accountID uuid.UUID, account ws_services.Account) (*ws_services.Account, error)
 	DeleteAccount(accountID uuid.UUID) error
-	CheckAccountIsVerified(accountID uuid.UUID) (bool, error)
+	GetAccountOwnerAndStatus(accountID uuid.UUID) (owner string, status string, found bool, err error)
 	IsUserAccountOwner(username, workspaceID string) (bool, error)
 	IsUserWorkspaceAdmin(username, workspaceID string) (bool, error)
 	AddWorkspaceAdmin(username, workspaceID, addedBy string) error

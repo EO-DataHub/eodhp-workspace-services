@@ -53,7 +53,7 @@ func TestCreateWorkspaceService(t *testing.T) {
 
 	payloadBytes, _ := json.Marshal(workspacePayload)
 
-	mockDB.On("CheckAccountIsVerified", workspacePayload.Account).Return(true, nil).Once()
+	mockDB.On("GetAccountOwnerAndStatus", workspacePayload.Account).Return("testuser", "Approved", true, nil).Once()
 	mockDB.On("CheckWorkspaceExists", workspacePayload.Name).Return(false, nil).Once()
 	mockKC.On("CreateGroup", workspacePayload.Name).Return(http.StatusCreated, nil).Once()
 	mockKC.On("GetGroup", workspacePayload.Name).Return(&models.Group{ID: "group-123"}, nil).Once()
@@ -112,7 +112,7 @@ func TestCreateWorkspaceService(t *testing.T) {
 	assert.Equal(t, http.StatusBadRequest, res.StatusCode, "Expected HTTP status 400 Bad Request for invalid JSON")
 
 	// Workspace name already exists
-	mockDB.On("CheckAccountIsVerified", workspacePayload.Account).Return(true, nil).Once()
+	mockDB.On("GetAccountOwnerAndStatus", workspacePayload.Account).Return("testuser", "Approved", true, nil).Once()
 	mockDB.On("CheckWorkspaceExists", workspacePayload.Name).Return(true, nil).Once()
 
 	req = httptest.NewRequest(http.MethodPost, "/api/workspaces", bytes.NewReader(payloadBytes))
@@ -130,7 +130,7 @@ func TestCreateWorkspaceService(t *testing.T) {
 	assert.Equal(t, http.StatusConflict, res.StatusCode, "Expected HTTP status 409 Conflict for existing workspace")
 
 	// Database error during account check
-	mockDB.On("CheckAccountIsVerified", workspacePayload.Account).Return(false, fmt.Errorf("database error")).Once()
+	mockDB.On("GetAccountOwnerAndStatus", workspacePayload.Account).Return("", "", false, fmt.Errorf("database error")).Once()
 
 	req = httptest.NewRequest(http.MethodPost, "/api/workspaces", bytes.NewReader(payloadBytes))
 	req.Header.Set("Content-Type", "application/json")
@@ -145,6 +145,102 @@ func TestCreateWorkspaceService(t *testing.T) {
 	defer res.Body.Close()
 
 	assert.Equal(t, http.StatusInternalServerError, res.StatusCode, "Expected HTTP status 500 Internal Server Error for database error")
+}
+
+// createWorkspaceRequest builds a POST /api/workspaces request for the given claims.
+func createWorkspaceRequest(t *testing.T, claims authn.Claims, payload ws_manager.WorkspaceSettings) *http.Request {
+	t.Helper()
+	payloadBytes, err := json.Marshal(payload)
+	assert.NoError(t, err)
+	req := httptest.NewRequest(http.MethodPost, "/api/workspaces", bytes.NewReader(payloadBytes))
+	req.Header.Set("Content-Type", "application/json")
+	return req.WithContext(context.WithValue(req.Context(), middleware.ClaimsKey, claims))
+}
+
+// expectWorkspaceCreated sets up the mocks for a successful workspace creation.
+func expectWorkspaceCreated(mockDB *MockWorkspaceDB, mockKC *MockKeycloakClient, mockPublisher *MockEventPublisher, name string) {
+	mockDB.On("CheckWorkspaceExists", name).Return(false, nil).Once()
+	mockKC.On("CreateGroup", name).Return(http.StatusCreated, nil).Once()
+	mockKC.On("GetGroup", name).Return(&models.Group{ID: "group-123"}, nil).Once()
+	mockKC.On("AddMemberToGroup", mock.Anything, "group-123").Return(nil).Once()
+	mockDB.On("CreateWorkspace", mock.Anything).Return(&sql.Tx{}, nil).Once()
+	mockDB.On("CommitTransaction", mock.Anything).Return(nil).Once()
+	mockPublisher.On("Publish", mock.Anything).Return(nil).Once()
+}
+
+func TestCreateWorkspaceService_NonOwnerForbidden(t *testing.T) {
+	mockDB := new(MockWorkspaceDB)
+	mockKC := new(MockKeycloakClient)
+	mockPublisher := new(MockEventPublisher)
+	svc := WorkspaceService{DB: mockDB, Publisher: mockPublisher, KC: mockKC}
+
+	payload := ws_manager.WorkspaceSettings{Name: "test-workspace", Account: uuid.New()}
+	mockDB.On("GetAccountOwnerAndStatus", payload.Account).Return("someoneelse", "Approved", true, nil).Once()
+
+	w := httptest.NewRecorder()
+	svc.CreateWorkspaceService(w, createWorkspaceRequest(t, authn.Claims{Username: "testuser"}, payload))
+
+	assert.Equal(t, http.StatusForbidden, w.Code)
+	mockDB.AssertExpectations(t)
+	mockDB.AssertNotCalled(t, "CheckWorkspaceExists", mock.Anything)
+	mockDB.AssertNotCalled(t, "CreateWorkspace", mock.Anything)
+	mockKC.AssertNotCalled(t, "CreateGroup", mock.Anything)
+	mockPublisher.AssertNotCalled(t, "Publish", mock.Anything)
+}
+
+func TestCreateWorkspaceService_AccountNotFoundForbidden(t *testing.T) {
+	mockDB := new(MockWorkspaceDB)
+	mockKC := new(MockKeycloakClient)
+	svc := WorkspaceService{DB: mockDB, Publisher: new(MockEventPublisher), KC: mockKC}
+
+	payload := ws_manager.WorkspaceSettings{Name: "test-workspace", Account: uuid.New()}
+	mockDB.On("GetAccountOwnerAndStatus", payload.Account).Return("", "", false, nil).Once()
+
+	w := httptest.NewRecorder()
+	svc.CreateWorkspaceService(w, createWorkspaceRequest(t, authn.Claims{Username: "testuser"}, payload))
+
+	assert.Equal(t, http.StatusForbidden, w.Code)
+	mockDB.AssertExpectations(t)
+	mockKC.AssertNotCalled(t, "CreateGroup", mock.Anything)
+}
+
+func TestCreateWorkspaceService_AccountNotApprovedForbidden(t *testing.T) {
+	mockDB := new(MockWorkspaceDB)
+	mockKC := new(MockKeycloakClient)
+	svc := WorkspaceService{DB: mockDB, Publisher: new(MockEventPublisher), KC: mockKC}
+
+	payload := ws_manager.WorkspaceSettings{Name: "test-workspace", Account: uuid.New()}
+	mockDB.On("GetAccountOwnerAndStatus", payload.Account).Return("testuser", "Pending", true, nil).Once()
+
+	w := httptest.NewRecorder()
+	svc.CreateWorkspaceService(w, createWorkspaceRequest(t, authn.Claims{Username: "testuser"}, payload))
+
+	assert.Equal(t, http.StatusForbidden, w.Code)
+	assert.Contains(t, w.Body.String(), "not been approved")
+	mockDB.AssertExpectations(t)
+	mockKC.AssertNotCalled(t, "CreateGroup", mock.Anything)
+}
+
+func TestCreateWorkspaceService_HubAdminOtherUsersAccount(t *testing.T) {
+	mockDB := new(MockWorkspaceDB)
+	mockKC := new(MockKeycloakClient)
+	mockPublisher := new(MockEventPublisher)
+	svc := WorkspaceService{DB: mockDB, Publisher: mockPublisher, KC: mockKC}
+
+	payload := ws_manager.WorkspaceSettings{Name: "test-workspace", Account: uuid.New()}
+	mockDB.On("GetAccountOwnerAndStatus", payload.Account).Return("someoneelse", "Approved", true, nil).Once()
+	expectWorkspaceCreated(mockDB, mockKC, mockPublisher, payload.Name)
+
+	claims := authn.Claims{Username: "admin"}
+	claims.RealmAccess.Roles = []string{"hub_admin"}
+
+	w := httptest.NewRecorder()
+	svc.CreateWorkspaceService(w, createWorkspaceRequest(t, claims, payload))
+
+	assert.Equal(t, http.StatusCreated, w.Code)
+	mockDB.AssertExpectations(t)
+	mockKC.AssertExpectations(t)
+	mockPublisher.AssertExpectations(t)
 }
 
 func TestGetWorkspacesService_Admin(t *testing.T) {
