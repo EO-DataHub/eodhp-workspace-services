@@ -185,16 +185,28 @@ func (svc *WorkspaceService) CreateWorkspaceService(w http.ResponseWriter, r *ht
 		return
 	}
 
-	// Check that the account exists and the user is the account owner
-	account, err := svc.DB.CheckAccountIsVerified(wsSettings.Account)
+	// Look up the account the workspace will be billed to
+	accountOwner, accountStatus, accountFound, err := svc.DB.GetAccountOwnerAndStatus(wsSettings.Account)
 	if err != nil {
-		logger.Error().Err(err).Msg("Database error checking account existence")
+		logger.Error().Err(err).Msg("Database error retrieving account")
 		WriteResponse(w, http.StatusInternalServerError, nil)
 		return
 	}
 
-	// Return a not found response if the account does not exist
-	if !account {
+	// Only the account owner or a hub_admin may create a workspace in an account.
+	// A missing account gets the same response, so callers cannot probe for account IDs.
+	if !accountFound || (accountOwner != claims.Username && !HasRole(claims.RealmAccess.Roles, "hub_admin")) {
+		reason := "user does not own the account"
+		if !accountFound {
+			reason = "account not found"
+		}
+		logger.Warn().Str("account_id", wsSettings.Account.String()).Str("requested_by", claims.Username).Msg("Unable to create a workspace - " + reason)
+		WriteResponse(w, http.StatusForbidden, "Unable to create a workspace - you are not the owner of this account")
+		return
+	}
+
+	// The account must be approved before it can hold workspaces
+	if accountStatus != AccountStatusApproved {
 		logger.Warn().Str("account_id", wsSettings.Account.String()).Msg("Unable to create a workspace - account has not been approved")
 		WriteResponse(w, http.StatusForbidden, "Unable to create a workspace - account has not been approved")
 		return

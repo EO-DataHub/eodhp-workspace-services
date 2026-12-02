@@ -179,6 +179,20 @@ func (svc *BillingAccountService) UpdateAccountService(w http.ResponseWriter, r 
 
 	logger := zerolog.Ctx(r.Context())
 
+	// Only a hub_admin may update an account. The OPA gateway enforces this too;
+	// the service checks again so it does not rely on the gateway alone.
+	claims, ok := r.Context().Value(middleware.ClaimsKey).(authn.Claims)
+	if !ok {
+		logger.Warn().Msg("Unauthorized request: missing claims")
+		WriteResponse(w, http.StatusUnauthorized, nil)
+		return
+	}
+	if !HasRole(claims.RealmAccess.Roles, "hub_admin") {
+		logger.Warn().Str("requested_by", claims.Username).Msg("Access denied: only a hub_admin may update an account")
+		WriteResponse(w, http.StatusForbidden, nil)
+		return
+	}
+
 	// Parse the account ID from the URL path
 	accountID, err := uuid.Parse(mux.Vars(r)["account-id"])
 
@@ -213,6 +227,20 @@ func (svc *BillingAccountService) UpdateAccountService(w http.ResponseWriter, r 
 func (svc *BillingAccountService) DeleteAccountService(w http.ResponseWriter, r *http.Request) {
 
 	logger := zerolog.Ctx(r.Context())
+
+	// Only a hub_admin may delete an account. The OPA gateway enforces this too;
+	// the service checks again so it does not rely on the gateway alone.
+	claims, ok := r.Context().Value(middleware.ClaimsKey).(authn.Claims)
+	if !ok {
+		logger.Warn().Msg("Unauthorized request: missing claims")
+		WriteResponse(w, http.StatusUnauthorized, nil)
+		return
+	}
+	if !HasRole(claims.RealmAccess.Roles, "hub_admin") {
+		logger.Warn().Str("requested_by", claims.Username).Msg("Access denied: only a hub_admin may delete an account")
+		WriteResponse(w, http.StatusForbidden, nil)
+		return
+	}
 
 	accountID, err := uuid.Parse(mux.Vars(r)["account-id"])
 	if err != nil {

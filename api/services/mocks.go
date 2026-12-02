@@ -102,9 +102,9 @@ func (m *MockWorkspaceDB) Close() error {
 	return args.Error(0)
 }
 
-func (m *MockWorkspaceDB) CheckAccountIsVerified(accountID uuid.UUID) (bool, error) {
+func (m *MockWorkspaceDB) GetAccountOwnerAndStatus(accountID uuid.UUID) (string, string, bool, error) {
 	args := m.Called(accountID)
-	return args.Bool(0), args.Error(1)
+	return args.String(0), args.String(1), args.Bool(2), args.Error(3)
 }
 
 func (m *MockWorkspaceDB) GetWorkspace(workspaceName string) (*ws_manager.WorkspaceSettings, error) {

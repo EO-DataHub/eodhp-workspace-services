@@ -192,15 +192,18 @@ func (db *WorkspaceDB) getAccountWorkspaces(accountID uuid.UUID) ([]ws_manager.W
 	return workspaces, nil
 }
 
-// CheckAccountIsVerified checks if an account is verified and approved to use.
-func (db *WorkspaceDB) CheckAccountIsVerified(accountID uuid.UUID) (bool, error) {
-	query := `SELECT EXISTS(SELECT 1 FROM accounts WHERE id = $1 and status = 'Approved')`
-	var exists bool
-	err := db.DB.QueryRow(query, accountID).Scan(&exists)
-	if err != nil {
-		return false, fmt.Errorf("error checking account existence: %w", err)
+// GetAccountOwnerAndStatus returns the owner and status of an account.
+// found is false if the account does not exist.
+func (db *WorkspaceDB) GetAccountOwnerAndStatus(accountID uuid.UUID) (owner string, status string, found bool, err error) {
+	query := `SELECT account_owner, status FROM accounts WHERE id = $1`
+	err = db.DB.QueryRow(query, accountID).Scan(&owner, &status)
+	if err == sql.ErrNoRows {
+		return "", "", false, nil
 	}
-	return exists, nil
+	if err != nil {
+		return "", "", false, fmt.Errorf("error retrieving account owner and status: %w", err)
+	}
+	return owner, status, true, nil
 }
 
 func (db *WorkspaceDB) IsUserAccountOwner(username, workspaceID string) (bool, error) {

@@ -169,8 +169,9 @@ func TestDeleteAccountService(t *testing.T) {
 	accountID := uuid.New()
 
 	mockClaims := authn.Claims{
-		Username: "testuser",
+		Username: "admin",
 	}
+	mockClaims.RealmAccess.Roles = []string{"hub_admin"}
 
 	mockDB.On("DeleteAccount", accountID).Return(nil).Once()
 
@@ -231,4 +232,60 @@ func TestGetAccountService(t *testing.T) {
 
 	mockDB.AssertCalled(t, "GetAccount", accountID)
 
+}
+
+func TestDeleteAccountService_NonAdminForbidden(t *testing.T) {
+	mockDB := new(MockWorkspaceDB)
+	accountID := uuid.New()
+
+	req := httptest.NewRequest(http.MethodDelete, fmt.Sprintf("/api/accounts/%s", accountID), nil)
+	req = mux.SetURLVars(req, map[string]string{"account-id": accountID.String()})
+	req = req.WithContext(context.WithValue(req.Context(), middleware.ClaimsKey, authn.Claims{Username: "testuser"}))
+
+	w := httptest.NewRecorder()
+	svc := BillingAccountService{DB: mockDB}
+	svc.DeleteAccountService(w, req)
+
+	assert.Equal(t, http.StatusForbidden, w.Code)
+	mockDB.AssertNotCalled(t, "DeleteAccount", mock.Anything)
+}
+
+func TestUpdateAccountService_NonAdminForbidden(t *testing.T) {
+	mockDB := new(MockWorkspaceDB)
+	accountID := uuid.New()
+
+	body, _ := json.Marshal(models.Account{Name: "Renamed"})
+	req := httptest.NewRequest(http.MethodPut, fmt.Sprintf("/api/accounts/%s", accountID), bytes.NewReader(body))
+	req = mux.SetURLVars(req, map[string]string{"account-id": accountID.String()})
+	req = req.WithContext(context.WithValue(req.Context(), middleware.ClaimsKey, authn.Claims{Username: "testuser"}))
+
+	w := httptest.NewRecorder()
+	svc := BillingAccountService{DB: mockDB}
+	svc.UpdateAccountService(w, req)
+
+	assert.Equal(t, http.StatusForbidden, w.Code)
+	mockDB.AssertNotCalled(t, "UpdateAccount", mock.Anything, mock.Anything)
+}
+
+func TestUpdateAccountService_HubAdmin(t *testing.T) {
+	mockDB := new(MockWorkspaceDB)
+	accountID := uuid.New()
+
+	update := models.Account{Name: "Renamed"}
+	mockDB.On("UpdateAccount", accountID, mock.Anything).Return(&models.Account{ID: accountID, Name: "Renamed"}, nil).Once()
+
+	claims := authn.Claims{Username: "admin"}
+	claims.RealmAccess.Roles = []string{"hub_admin"}
+
+	body, _ := json.Marshal(update)
+	req := httptest.NewRequest(http.MethodPut, fmt.Sprintf("/api/accounts/%s", accountID), bytes.NewReader(body))
+	req = mux.SetURLVars(req, map[string]string{"account-id": accountID.String()})
+	req = req.WithContext(context.WithValue(req.Context(), middleware.ClaimsKey, claims))
+
+	w := httptest.NewRecorder()
+	svc := BillingAccountService{DB: mockDB}
+	svc.UpdateAccountService(w, req)
+
+	assert.Equal(t, http.StatusOK, w.Code)
+	mockDB.AssertExpectations(t)
 }
