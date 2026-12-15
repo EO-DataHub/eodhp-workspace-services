@@ -4,18 +4,16 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"time"
 
 	"net/http"
 
 	"github.com/EO-DataHub/eodhp-workspace-services/api/middleware"
 	"github.com/EO-DataHub/eodhp-workspace-services/db"
+	"github.com/EO-DataHub/eodhp-workspace-services/emails"
 	"github.com/EO-DataHub/eodhp-workspace-services/internal/appconfig"
 	"github.com/EO-DataHub/eodhp-workspace-services/internal/authn"
 	ws_services "github.com/EO-DataHub/eodhp-workspace-services/models"
 	"github.com/aws/aws-sdk-go-v2/service/sesv2"
-	"github.com/aws/aws-sdk-go-v2/service/sesv2/types"
-	"github.com/aws/aws-sdk-go/aws"
 	"github.com/google/uuid"
 	"github.com/gorilla/mux"
 	"github.com/rs/zerolog"
@@ -439,35 +437,8 @@ func (svc *BillingAccountService) SendAccountDenialEmail(account *ws_services.Ac
 	return svc.sendEmail(svc.Config.Accounts.ServiceAccountEmail, recipient, subject, body)
 }
 
-// sendEmail is a shared helper to construct and send an SES email
+// sendEmail sends a plain text email through SES.
 func (svc *BillingAccountService) sendEmail(from, to, subject, body string) error {
-	input := &sesv2.SendEmailInput{
-		FromEmailAddress: aws.String(from),
-		Destination: &types.Destination{
-			ToAddresses: []string{to},
-		},
-		Content: &types.EmailContent{
-			Simple: &types.Message{
-				Subject: &types.Content{
-					Data:    aws.String(subject),
-					Charset: aws.String("UTF-8"),
-				},
-				Body: &types.Body{
-					Text: &types.Content{
-						Data:    aws.String(body),
-						Charset: aws.String("UTF-8"),
-					},
-				},
-			},
-		},
-	}
-
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-	defer cancel()
-
-	_, err := svc.AWSEmailClient.SendEmail(ctx, input)
-	if err != nil {
-		return fmt.Errorf("failed to send email: %v", err)
-	}
-	return nil
+	sender := &emails.SESSender{Client: svc.AWSEmailClient}
+	return sender.Send(context.Background(), from, to, subject, body)
 }
