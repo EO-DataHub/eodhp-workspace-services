@@ -340,7 +340,7 @@ func (svc *BillingAccountService) AccountApprovalService(w http.ResponseWriter, 
 
 // SendAccountRequestEmail sends an email to the helpdesk with the account request details.
 func (svc *BillingAccountService) SendAccountRequestEmail(account *ws_services.Account, token string) error {
-	subject := fmt.Sprintf("EO DataHub Account Request - %s", account.AccountOwner)
+	subject := fmt.Sprintf("EO DataHub Account Request - %s - %s (%s)", account.AccountOwner, account.Name, account.ID.String()[:8])
 	approvalLink := fmt.Sprintf("https://%s/api/accounts/admin/approve/%s", svc.Config.Host, token)
 	denialLink := fmt.Sprintf("https://%s/api/accounts/admin/deny/%s", svc.Config.Host, token)
 
