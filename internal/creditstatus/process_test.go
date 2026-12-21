@@ -16,13 +16,14 @@ import (
 
 type fakeMessage struct {
 	pulsar.Message
-	payload []byte
+	payload      []byte
+	redeliveries uint32
 }
 
 func (m fakeMessage) Payload() []byte               { return m.payload }
 func (m fakeMessage) Key() string                   { return "alpha-ws" }
 func (m fakeMessage) ID() pulsar.MessageID          { return pulsar.EarliestMessageID() }
-func (m fakeMessage) RedeliveryCount() uint32       { return 0 }
+func (m fakeMessage) RedeliveryCount() uint32       { return m.redeliveries }
 func (m fakeMessage) Properties() map[string]string { return nil }
 func (m fakeMessage) PublishTime() time.Time        { return time.Now() }
 func (m fakeMessage) Topic() string {
@@ -159,6 +160,23 @@ func TestProcessMessage(t *testing.T) {
 
 		assertNacked(t, run)
 		assert.NotContains(t, run.store.handled, "u-1")
+	})
+
+	t.Run("a failure on the last delivery logs an error naming the dead letter topic", func(t *testing.T) {
+		for redeliveries, last := range map[uint32]bool{0: false, 8: false, 9: true} {
+			h := newHandler(t, newFakeStore(), &emails.SESSender{Client: &mockSES{err: errors.New("SES throttled")}}, true)
+			h.MaxDeliveries = 10
+			ctx, logs := logContext(zerolog.InfoLevel)
+			acker := &fakeAcker{}
+
+			h.Process(ctx, acker, fakeMessage{payload: []byte(belowZeroMessage), redeliveries: redeliveries})
+
+			assert.Equal(t, 1, acker.nacked, "negatively acknowledged after %d redeliveries", redeliveries)
+			assert.Equal(t, last, hasLogEntry(t, logs, []string{"error"}, `dead letter topic`, literal("u-1")),
+				"dead letter error after %d redeliveries:\n%s", redeliveries, logs)
+			assert.Equal(t, !last, hasLogEntry(t, logs, []string{"error"}, `will retry`, literal("u-1")),
+				"will retry after %d redeliveries:\n%s", redeliveries, logs)
+		}
 	})
 
 	t.Run("failed lookups are negatively acknowledged and not recorded", func(t *testing.T) {

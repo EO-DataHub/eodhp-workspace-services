@@ -42,3 +42,43 @@ creditStatus:
 		assert.True(t, cfg.CreditStatus.SendEmails)
 	})
 }
+
+func TestValidateCreditStatus(t *testing.T) {
+	valid := func() *Config {
+		return &Config{
+			Accounts: AccountsConfig{ServiceAccountEmail: "platform@example.com", HelpdeskEmail: "help@example.com"},
+			CreditStatus: CreditStatusConfig{
+				Topic:      "persistent://public/default/workspace-credit-status-transitions",
+				CreditsURL: "https://hub.example/#/accounting/credits",
+				SendEmails: true,
+			},
+		}
+	}
+
+	t.Run("a full config is valid", func(t *testing.T) {
+		assert.NoError(t, valid().ValidateCreditStatus())
+	})
+
+	for name, c := range map[string]struct {
+		change  func(*Config)
+		missing string
+	}{
+		"no topic":          {change: func(c *Config) { c.CreditStatus.Topic = "" }, missing: "creditStatus.topic"},
+		"no credits url":    {change: func(c *Config) { c.CreditStatus.CreditsURL = "" }, missing: "creditStatus.creditsUrl"},
+		"no sender address": {change: func(c *Config) { c.Accounts.ServiceAccountEmail = "" }, missing: "accounts.serviceAccountEmail"},
+		"no helpdesk email": {change: func(c *Config) { c.Accounts.HelpdeskEmail = "" }, missing: "accounts.helpdeskEmail"},
+	} {
+		t.Run(name+" is refused", func(t *testing.T) {
+			cfg := valid()
+			c.change(cfg)
+			err := cfg.ValidateCreditStatus()
+			require.Error(t, err)
+			assert.Contains(t, err.Error(), c.missing)
+		})
+	}
+
+	t.Run("with sendEmails off only the topic is needed", func(t *testing.T) {
+		cfg := &Config{CreditStatus: CreditStatusConfig{Topic: "persistent://public/default/workspace-credit-status-transitions"}}
+		assert.NoError(t, cfg.ValidateCreditStatus())
+	})
+}

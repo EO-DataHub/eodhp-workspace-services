@@ -20,6 +20,8 @@ func TestCreditStatusConsumerOptions(t *testing.T) {
 	require.NotNil(t, opts.DLQ)
 	assert.Equal(t, uint32(10), opts.DLQ.MaxDeliveries)
 	assert.Equal(t, topic+"-dlq", opts.DLQ.DeadLetterTopic)
+	assert.Equal(t, "workspace-services-credit-status-dlq", opts.DLQ.InitialSubscriptionName,
+		"the dead letter topic needs a subscription, or Pulsar deletes its messages")
 
 	require.NotNil(t, opts.NackBackoffPolicy, "retries back off instead of using Pulsar's fixed 1 minute delay")
 	for redeliveries, want := range map[uint32]time.Duration{

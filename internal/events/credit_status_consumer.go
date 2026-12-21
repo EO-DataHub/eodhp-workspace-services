@@ -10,7 +10,9 @@ import (
 // Retry delays for the credit status consumer. With 10 deliveries the last
 // retry comes roughly 90 minutes after the first failure.
 const (
-	creditStatusMaxDeliveries   = 10
+	// CreditStatusMaxDeliveries is how many times a message is delivered
+	// before it goes to the dead letter topic.
+	CreditStatusMaxDeliveries   = 10
 	creditStatusFirstRetryDelay = 1 * time.Minute
 	creditStatusMaxRetryDelay   = 15 * time.Minute
 )
@@ -32,7 +34,9 @@ func (creditStatusBackoff) Next(redeliveryCount uint32) time.Duration {
 // (the message key) in order only until a message is retried: a retried
 // message can arrive after a later one, so HandleTransition skips a
 // transition older than one already handled. Failed messages are retried
-// with a growing delay and then sent to <topic>-dlq.
+// with a growing delay and then sent to <topic>-dlq. The dead letter topic
+// gets its own subscription, <subscription>-dlq, when it is created: without
+// one, Pulsar deletes the messages sent to it.
 func CreditStatusConsumerOptions(topic, subscription string) pulsar.ConsumerOptions {
 	return pulsar.ConsumerOptions{
 		Topic:             topic,
@@ -40,8 +44,9 @@ func CreditStatusConsumerOptions(topic, subscription string) pulsar.ConsumerOpti
 		Type:              pulsar.KeyShared,
 		NackBackoffPolicy: creditStatusBackoff{},
 		DLQ: &pulsar.DLQPolicy{
-			MaxDeliveries:   creditStatusMaxDeliveries,
-			DeadLetterTopic: topic + "-dlq",
+			MaxDeliveries:           CreditStatusMaxDeliveries,
+			DeadLetterTopic:         topic + "-dlq",
+			InitialSubscriptionName: subscription + "-dlq",
 		},
 	}
 }

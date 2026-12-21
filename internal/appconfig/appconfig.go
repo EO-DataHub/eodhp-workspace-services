@@ -3,6 +3,7 @@ package appconfig
 import (
 	"bytes"
 	"errors"
+	"fmt"
 	"html/template"
 	"os"
 	"strings"
@@ -42,6 +43,32 @@ type CreditStatusConfig struct {
 	CreditsURL string `yaml:"creditsUrl"`
 	// SendEmails turns sending on. When off, the consumer only logs the emails.
 	SendEmails bool `yaml:"sendEmails"`
+}
+
+// ValidateCreditStatus checks the settings the credit status consumer needs.
+// With sendEmails on, the emails need a sender address, or SES refuses every
+// one, and the Credits page link and the helpdesk address, or they go out with
+// a gap in the text.
+func (c *Config) ValidateCreditStatus() error {
+	var missing []string
+	if c.CreditStatus.Topic == "" {
+		missing = append(missing, "creditStatus.topic")
+	}
+	if c.CreditStatus.SendEmails {
+		if c.CreditStatus.CreditsURL == "" {
+			missing = append(missing, "creditStatus.creditsUrl")
+		}
+		if c.Accounts.ServiceAccountEmail == "" {
+			missing = append(missing, "accounts.serviceAccountEmail")
+		}
+		if c.Accounts.HelpdeskEmail == "" {
+			missing = append(missing, "accounts.helpdeskEmail")
+		}
+	}
+	if len(missing) > 0 {
+		return fmt.Errorf("not configured: %s", strings.Join(missing, ", "))
+	}
+	return nil
 }
 
 // PinSetsConfig defines pin set settings

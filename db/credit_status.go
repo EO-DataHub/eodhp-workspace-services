@@ -27,13 +27,13 @@ func (db *WorkspaceDB) IsCreditStatusTransitionHandled(id string) (bool, error) 
 // the first record.
 func (db *WorkspaceDB) RecordCreditStatusTransition(tr ws_services.CreditStatusTransition, outcome ws_services.CreditStatusOutcome) error {
 	email := sql.NullString{String: string(outcome.Email), Valid: outcome.Email != ws_services.CreditEmailNone}
-	recipient := sql.NullString{String: outcome.Recipient, Valid: outcome.Recipient != ""}
+	username := sql.NullString{String: outcome.Username, Valid: outcome.Username != ""}
 
 	_, err := db.DB.Exec(`
-		INSERT INTO credit_status_transitions (uuid, workspace, status, previous_status, at, email, recipient, sent)
+		INSERT INTO credit_status_transitions (uuid, workspace, status, previous_status, at, email, username, sent)
 		VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
 		ON CONFLICT (uuid) DO NOTHING`,
-		tr.UUID, tr.Workspace, tr.Status, tr.PreviousStatus, tr.At, email, recipient, outcome.Sent)
+		tr.UUID, tr.Workspace, tr.Status, tr.PreviousStatus, tr.At, email, username, outcome.Sent)
 	if err != nil {
 		return fmt.Errorf("error recording credit status transition %s: %w", tr.UUID, err)
 	}

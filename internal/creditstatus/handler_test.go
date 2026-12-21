@@ -26,12 +26,13 @@ func TestHandleTransition(t *testing.T) {
 		assert.Contains(t, sender.sent[0].body, testCreditsURL)
 
 		require.Contains(t, store.handled, "u-1")
-		assert.Equal(t, models.CreditStatusOutcome{Email: models.CreditEmailBelowZero, Recipient: "alice@example.com", Sent: true}, store.handled["u-1"])
+		assert.Equal(t, models.CreditStatusOutcome{Email: models.CreditEmailBelowZero, Username: "alice", Sent: true}, store.handled["u-1"])
 
 		assert.True(t, hasLogEntry(t, logs, []string{"info"},
-			literal("alpha-ws"), literal("u-1"), `(?i)below.?zero`, literal("alice"), literal("alice@example.com"),
+			literal("alpha-ws"), literal("u-1"), `(?i)below.?zero`, literal("alice"),
 			literal("EO DataHub: alpha-ws has run out of credits"), literal("true")),
-			"info log with workspace, uuid, kind, username, address, subject and sent:\n%s", logs)
+			"info log with workspace, uuid, kind, username, subject and sent:\n%s", logs)
+		assert.NotContains(t, logs.String(), "alice@example.com", "the owner's email address is not logged")
 		assert.NotContains(t, logs.String(), testCreditsURL, "the body is only logged at debug level")
 	})
 
@@ -45,7 +46,7 @@ func TestHandleTransition(t *testing.T) {
 
 	t.Run("a handled uuid sends nothing", func(t *testing.T) {
 		store, sender := newFakeStore(), &fakeSender{}
-		store.handled["u-1"] = models.CreditStatusOutcome{Email: models.CreditEmailBelowZero, Recipient: "alice@example.com", Sent: true}
+		store.handled["u-1"] = models.CreditStatusOutcome{Email: models.CreditEmailBelowZero, Username: "alice", Sent: true}
 		ctx, logs := logContext(zerolog.InfoLevel)
 
 		err := newHandler(t, store, sender, true).HandleTransition(ctx, transition("u-1", "in_credit", "in_allowance"))
@@ -179,7 +180,7 @@ func TestHandleTransition(t *testing.T) {
 		assert.Equal(t, models.CreditEmailPastAllowance, store.handled["u-1"].Email)
 		assert.False(t, store.handled["u-1"].Sent)
 		assert.True(t, hasLogEntry(t, logs, []string{"info"},
-			literal("alpha-ws"), literal("u-1"), `(?i)past`, literal("alice"), literal("alice@example.com"),
+			literal("alpha-ws"), literal("u-1"), `(?i)past`, literal("alice"),
 			literal("EO DataHub: alpha-ws is past its credit allowance"), literal("false")),
 			"logs the email it would send:\n%s", logs)
 	})

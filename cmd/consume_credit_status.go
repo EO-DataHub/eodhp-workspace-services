@@ -26,8 +26,8 @@ var consumeCreditStatusCmd = &cobra.Command{
 		commonSetUp()
 
 		cfg := appCfg.CreditStatus
-		if cfg.Topic == "" {
-			log.Fatal().Msg("creditStatus.topic is not configured")
+		if err := appCfg.ValidateCreditStatus(); err != nil {
+			log.Fatal().Err(err).Msg("Invalid credit status config")
 		}
 
 		// Refuse to start with a broken email template
@@ -47,7 +47,8 @@ var consumeCreditStatusCmd = &cobra.Command{
 				HelpdeskEmail: appCfg.Accounts.HelpdeskEmail,
 				CreditsURL:    cfg.CreditsURL,
 			},
-			SendEmails: cfg.SendEmails,
+			SendEmails:    cfg.SendEmails,
+			MaxDeliveries: events.CreditStatusMaxDeliveries,
 		}
 
 		consumer, err := events.NewCreditStatusConsumer(appCfg.Pulsar.URL, cfg.Topic, cfg.Subscription)

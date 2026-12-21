@@ -9,7 +9,7 @@ CREATE TABLE IF NOT EXISTS credit_status_transitions (
 	at TIMESTAMPTZ NOT NULL,
 	handled_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
 	email TEXT NULL,
-	recipient TEXT NULL,
+	username TEXT NULL,
 	sent BOOLEAN NOT NULL DEFAULT FALSE
 );
 

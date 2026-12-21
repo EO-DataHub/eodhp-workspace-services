@@ -57,9 +57,11 @@ type CreditStatusTransition struct {
 
 // CreditStatusOutcome is what was done for a handled transition.
 type CreditStatusOutcome struct {
-	Email     CreditEmail
-	Recipient string
-	Sent      bool
+	Email CreditEmail
+	// Username is the owner the email was for. The email address is not
+	// kept: Keycloak has it.
+	Username string
+	Sent     bool
 }
 
 // ParseCreditStatusTransition decodes and validates a transition message.

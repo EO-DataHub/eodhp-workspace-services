@@ -26,9 +26,10 @@ func TestRecordCreditStatusTransition(t *testing.T) {
 		Status:         "in_allowance",
 		Balance:        "-12.5",
 		Allowance:      &allowance,
-		At:             time.Now().UTC(),
+		// Postgres keeps microseconds and rounds the rest
+		At: time.Now().UTC().Truncate(time.Microsecond),
 	}
-	outcome := ws_services.CreditStatusOutcome{Email: ws_services.CreditEmailBelowZero, Recipient: "alice@example.com", Sent: true}
+	outcome := ws_services.CreditStatusOutcome{Email: ws_services.CreditEmailBelowZero, Username: "alice", Sent: true}
 
 	handled, err := wdb.IsCreditStatusTransitionHandled(id)
 	require.NoError(t, err)
@@ -48,7 +49,7 @@ func TestRecordCreditStatusTransition(t *testing.T) {
 
 	var at time.Time
 	require.NoError(t, wdb.DB.QueryRow(`SELECT at FROM credit_status_transitions WHERE uuid = $1`, id).Scan(&at))
-	assert.True(t, tr.At.Truncate(time.Microsecond).Equal(at), "stores the transition's time, got %s want %s", at, tr.At)
+	assert.True(t, tr.At.Equal(at), "stores the transition's time, got %s want %s", at, tr.At)
 }
 
 func TestLatestCreditStatusTransitionAt(t *testing.T) {

@@ -74,10 +74,10 @@ Files configuration:
 Credit status configuration (used only by `consume-credit-status`):
 - `creditStatus.topic`: Pulsar topic of workspace credit status transitions, `persistent://public/default/workspace-credit-status-transitions`. Required.
 - `creditStatus.subscription`: Pulsar subscription name. Defaults to `workspace-services-credit-status`.
-- `creditStatus.creditsUrl`: link to the Credits page that the emails give.
+- `creditStatus.creditsUrl`: link to the Credits page that the emails give. Required when `sendEmails` is on.
 - `creditStatus.sendEmails`: send the emails through SES. Defaults to `false`, in which case each email is only logged and the transition is still recorded as handled, so it is never emailed later.
 
-The credit status emails are sent from `accounts.serviceAccountEmail` and tell the reader to contact `accounts.helpdeskEmail` to top up.
+The credit status emails are sent from `accounts.serviceAccountEmail` and tell the reader to contact `accounts.helpdeskEmail` to top up. With `sendEmails` on, the command refuses to start if `accounts.serviceAccountEmail`, `creditStatus.creditsUrl` or `accounts.helpdeskEmail` is empty.
 
 
 ## CLI Options
@@ -104,9 +104,9 @@ Run this with:
 
 
 ### Credit Status Notifier
-This listens for workspace credit status transitions from pulsar topic `persistent://public/default/workspace-credit-status-transitions` (set by `creditStatus.topic`), published by accounting-service. It uses a `Key_Shared` subscription so each workspace's transitions are handled in order until a message is retried. A failed message is retried at 1, 2, 4 and 8 minutes, then every 15 minutes. The last of 10 deliveries comes about 90 minutes after the first failure, and a message that still fails reaches `<topic>-dlq` about 15 minutes after that.
+This listens for workspace credit status transitions from pulsar topic `persistent://public/default/workspace-credit-status-transitions` (set by `creditStatus.topic`), published by accounting-service. It uses a `Key_Shared` subscription so each workspace's transitions are handled in order until a message is retried. A failed message is retried at 1, 2, 4 and 8 minutes, then every 15 minutes. The last of 10 deliveries comes about 90 minutes after the first failure, and a message that still fails reaches `<topic>-dlq` about 15 minutes after that. A failure on the last delivery is logged at error level. The dead letter topic is created with a subscription, `<subscription>-dlq`, so Pulsar keeps its messages until they are read.
 
-The workspace owner is emailed when the workspace goes below zero (`in_credit` to `in_allowance`) or past its allowance (any status to `overdrawn`). Other transitions send nothing. Each transition `uuid` is recorded in the `credit_status_transitions` table once handled, so a redelivered message is never emailed twice. A transition older than one already handled for the same workspace (for example, a retried message that arrives after a later change) is recorded and sends nothing. The email wording is in `emails/below-zero.txt` and `emails/past-allowance.txt`; the command refuses to start if a template does not parse. Use `--log debug` to log the full body of each email.
+The workspace owner is emailed when the workspace goes below zero (`in_credit` to `in_allowance`) or past its allowance (any status to `overdrawn`). Other transitions send nothing. Each transition `uuid` is recorded in the `credit_status_transitions` table once handled, with the owner's username (not their email address), so a redelivered message is never emailed twice. A transition older than one already handled for the same workspace (for example, a retried message that arrives after a later change) is recorded and sends nothing. The email wording is in `emails/below-zero.txt` and `emails/past-allowance.txt`; the command refuses to start if a template does not parse. Use `--log debug` to log the full body of each email.
 
 Run this with:
 

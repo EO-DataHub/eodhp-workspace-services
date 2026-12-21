@@ -30,6 +30,10 @@ type Handler struct {
 	From       string
 	Settings   emails.Settings
 	SendEmails bool
+	// MaxDeliveries is the subscription's DLQ MaxDeliveries. When a message
+	// fails on its last delivery, Process logs that it goes to the dead
+	// letter topic. Zero turns that log off.
+	MaxDeliveries uint32
 }
 
 // Reasons a transition sends no email.
@@ -94,7 +98,6 @@ func (h *Handler) HandleTransition(ctx context.Context, tr models.CreditStatusTr
 	emailLogger := logger.With().
 		Str("email", string(kind)).
 		Str("username", owner.Username).
-		Str("recipient", owner.Email).
 		Str("subject", subject).
 		Logger()
 
@@ -111,7 +114,7 @@ func (h *Handler) HandleTransition(ctx context.Context, tr models.CreditStatusTr
 	// If the send succeeded but recording fails, the message is redelivered
 	// and the email goes again. Recording only after a send means an email is
 	// never lost; a rare duplicate is the accepted cost.
-	outcome := models.CreditStatusOutcome{Email: kind, Recipient: owner.Email, Sent: h.SendEmails}
+	outcome := models.CreditStatusOutcome{Email: kind, Username: owner.Username, Sent: h.SendEmails}
 	if err := h.Store.RecordCreditStatusTransition(tr, outcome); err != nil {
 		return fmt.Errorf("recording transition %s as handled: %w", tr.UUID, err)
 	}
@@ -155,13 +158,27 @@ func (h *Handler) Process(ctx context.Context, acker Acker, msg pulsar.Message) 
 	}
 
 	if err := h.HandleTransition(ctx, tr); err != nil {
-		logger.Error().Err(err).
+		event := logger.Error().Err(err).
 			Str("workspace", tr.Workspace).
 			Str("uuid", tr.UUID).
-			Msg("failed to handle credit status transition, will retry")
+			Uint32("redelivery_count", msg.RedeliveryCount())
+		if h.isLastDelivery(msg) {
+			// The Pulsar client logs the hand-off to the dead letter topic
+			// only at debug level, so say it here.
+			event.Msg("failed to handle credit status transition on its last delivery, sending it to the dead letter topic")
+		} else {
+			event.Msg("failed to handle credit status transition, will retry")
+		}
 		acker.Nack(msg)
 		return
 	}
 
 	acker.Ack(msg)
+}
+
+// isLastDelivery reports whether a failure now sends the message to the dead
+// letter topic. The first delivery has a redelivery count of 0, so the last
+// one the handler sees has MaxDeliveries-1.
+func (h *Handler) isLastDelivery(msg pulsar.Message) bool {
+	return h.MaxDeliveries > 0 && msg.RedeliveryCount()+1 >= h.MaxDeliveries
 }

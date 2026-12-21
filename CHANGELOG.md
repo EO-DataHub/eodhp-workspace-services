@@ -4,7 +4,8 @@
 
 - Added `consume-credit-status` command, which emails workspace owners when a workspace goes below zero or past its credit allowance
 - Added `creditStatus` config section
-- `consume-credit-status` retries a failed message at 1, 2, 4 and 8 minutes, then every 15 minutes; the last of 10 deliveries comes about 90 minutes after the first failure, and a message that still fails reaches the dead-letter topic about 15 minutes after that. It also sends nothing for a transition older than one already handled for the workspace
+- `consume-credit-status` retries a failed message at 1, 2, 4 and 8 minutes, then every 15 minutes; the last of 10 deliveries comes about 90 minutes after the first failure, and a message that still fails reaches the dead-letter topic about 15 minutes after that. It also sends nothing for a transition older than one already handled for the workspace. The dead-letter topic gets a `<subscription>-dlq` subscription so its messages are kept
+- Keycloak requests time out after 30 seconds instead of waiting forever
 - Moved the SES email helper into the `emails` package so account emails and credit status emails share it
 
 ## v0.7.6 (31-03-2025)
