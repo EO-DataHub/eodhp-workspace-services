@@ -1,0 +1,30 @@
+{{- /*
+Email sent when a workspace's balance goes past its allowance.
+The first line is the subject; the rest is the body.
+
+Placeholders:
+  .Workspace      the workspace name
+  .Balance        the balance, rounded to 2 decimal places
+  .Allowance      the allowance, rounded to 2 decimal places, or "unlimited"
+  .Unlimited      true when the allowance is unlimited
+  .CreditsLeft    balance + allowance, rounded to 2 decimal places
+                  (empty when the allowance is unlimited)
+  .At             when the change happened, in UTC
+  .HelpdeskEmail  the address to contact to top up
+  .CreditsURL     the link to the Credits page
+*/ -}}
+EO DataHub: {{.Workspace}} is past its credit allowance
+Hello,
+
+Your EO DataHub workspace {{.Workspace}} went past its credit allowance on {{.At}}.
+
+Balance: {{.Balance}} credits
+Allowance: {{.Allowance}}{{if not .Unlimited}} credits{{end}}
+
+Please top up your credits. To top up, contact {{.HelpdeskEmail}}.
+
+You can see the workspace's credits on the Credits page: {{.CreditsURL}}
+Select {{.Workspace}} there to see its balance.
+
+Regards,
+The EO DataHub team

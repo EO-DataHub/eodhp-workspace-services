@@ -57,6 +57,11 @@ providers:
     access_token_url: https://authenticate.foundation.api.oneatlas.airbus.com/auth/realms/IDP/protocol/openid-connect/token
     optical_contracts_url: https://order.api.oneatlas.airbus.com/api/v1/contracts
     sar_contracts_url: https://sar.api.oneatlas.airbus.com/v1/user/whoami
+creditStatus:
+  topic: persistent://public/default/workspace-credit-status-transitions
+  subscription: workspace-services-credit-status
+  creditsUrl: https://{{ENV}}.eodatahub.org.uk/#/accounting/credits
+  sendEmails: false
 ```
 The config map is defined in `eodhp-argocd-deployment` `app/workspace-services/base/config.yaml`
 
@@ -66,11 +71,20 @@ Files configuration:
 - `files.blockBaseUrl`: Base URL of the block-store nginx endpoint used for block file operations.
 - `files.blockTimeoutSeconds`: HTTP timeout (in seconds) for block-store requests.
 
+Credit status configuration (used only by `consume-credit-status`):
+- `creditStatus.topic`: Pulsar topic of workspace credit status transitions, `persistent://public/default/workspace-credit-status-transitions`. Required.
+- `creditStatus.subscription`: Pulsar subscription name. Defaults to `workspace-services-credit-status`.
+- `creditStatus.creditsUrl`: link to the Credits page that the emails give. Required when `sendEmails` is on.
+- `creditStatus.sendEmails`: send the emails through SES. Defaults to `false`, in which case each email is only logged and the transition is still recorded as handled, so it is never emailed later.
+
+The credit status emails are sent from `accounts.serviceAccountEmail` and tell the reader to contact `accounts.helpdeskEmail` to top up. With `sendEmails` on, the command refuses to start if `accounts.serviceAccountEmail`, `creditStatus.creditsUrl` or `accounts.helpdeskEmail` is empty.
+
 
 ## CLI Options
-The service has three primary CLI functions:
+The service has four primary CLI functions:
 - API Server (`serve`)
 - Workspace Status Updater (`consume`)
+- Credit Status Notifier (`consume-credit-status`)
 - Database Reconciler (`reconcile`)
 
 ### API Server
@@ -87,6 +101,16 @@ This listens for workspace status updates from pulsar topic `persistent://public
 Run this with:
 
 `go run main.go consume --config {path-to-config.yaml}`
+
+
+### Credit Status Notifier
+This listens for workspace credit status transitions from pulsar topic `persistent://public/default/workspace-credit-status-transitions` (set by `creditStatus.topic`), published by accounting-service. It uses a `Key_Shared` subscription so each workspace's transitions are handled in order until a message is retried. A failed message is retried at 1, 2, 4 and 8 minutes, then every 15 minutes. The last of 10 deliveries comes about 90 minutes after the first failure, and a message that still fails reaches `<topic>-dlq` about 15 minutes after that. A failure on the last delivery is logged at error level. The dead letter topic is created with a subscription, `<subscription>-dlq`, so Pulsar keeps its messages until they are read.
+
+The workspace owner is emailed when the workspace goes below zero (`in_credit` to `in_allowance`) or past its allowance (any status to `overdrawn`). Other transitions send nothing. Each transition `uuid` is recorded in the `credit_status_transitions` table once handled, with the owner's username (not their email address), so a redelivered message is never emailed twice. A transition older than one already handled for the same workspace (for example, a retried message that arrives after a later change) is recorded and sends nothing. The email wording is in `emails/below-zero.txt` and `emails/past-allowance.txt`; the command refuses to start if a template does not parse. Use `--log debug` to log the full body of each email.
+
+Run this with:
+
+`go run main.go consume-credit-status --config {path-to-config.yaml}`
 
 
 ### Database Reconciler

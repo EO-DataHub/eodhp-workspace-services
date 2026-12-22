@@ -8,12 +8,21 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"time"
 
 	"github.com/EO-DataHub/eodhp-workspace-services/models"
 )
 
 // ErrGroupMemberNotFound is returned by GetGroupMember when the user is not a member of the group.
 var ErrGroupMemberNotFound = errors.New("user not found in group")
+
+// ErrUserNotFound is returned by GetUser when Keycloak has no user with the
+// username, as opposed to a request that failed.
+var ErrUserNotFound = errors.New("not found")
+
+// keycloakTimeout limits each Keycloak request, so a stalled request returns
+// an error instead of blocking its caller.
+const keycloakTimeout = 30 * time.Second
 
 // KeycloakClient is a client for interacting with the Keycloak API.
 type KeycloakClient struct {
@@ -72,7 +81,7 @@ func NewKeycloakClient(baseURL, clientID, clientSecret, realm string) *KeycloakC
 		ClientID:     clientID,
 		ClientSecret: clientSecret,
 		Realm:        realm,
-		HTTPClient:   &http.Client{},
+		HTTPClient:   &http.Client{Timeout: keycloakTimeout},
 	}
 }
 
@@ -274,7 +283,7 @@ func (kc *KeycloakClient) GetUser(username string) (*models.User, error) {
 		}
 	}
 
-	return nil, fmt.Errorf("user '%s' not found", username)
+	return nil, fmt.Errorf("user '%s' %w", username, ErrUserNotFound)
 }
 
 // GetUserGroups retrieves a list of group names that a user is a member of.

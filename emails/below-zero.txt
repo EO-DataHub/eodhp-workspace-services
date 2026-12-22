@@ -1,0 +1,37 @@
+{{- /*
+Email sent when a workspace's balance goes below zero but it still has
+allowance left. The first line is the subject; the rest is the body.
+
+Placeholders:
+  .Workspace      the workspace name
+  .Balance        the balance, rounded to 2 decimal places
+  .Allowance      the allowance, rounded to 2 decimal places, or "unlimited"
+  .Unlimited      true when the allowance is unlimited
+  .CreditsLeft    balance + allowance, rounded to 2 decimal places
+                  (empty when the allowance is unlimited)
+  .At             when the change happened, in UTC
+  .HelpdeskEmail  the address to contact to top up
+  .CreditsURL     the link to the Credits page
+*/ -}}
+EO DataHub: {{.Workspace}} has run out of credits
+Hello,
+
+The credit balance of your EO DataHub workspace {{.Workspace}} went below zero on {{.At}}.
+
+Balance: {{.Balance}} credits
+Allowance: {{.Allowance}}{{if not .Unlimited}} credits{{end}}
+{{- if not .Unlimited}}
+
+You have {{.CreditsLeft}} credits left before the allowance is used up.
+{{- else}}
+
+The workspace has an unlimited allowance.
+{{- end}}
+
+Please top up your credits. To top up, contact {{.HelpdeskEmail}}.
+
+You can see the workspace's credits on the Credits page: {{.CreditsURL}}
+Select {{.Workspace}} there to see its balance.
+
+Regards,
+The EO DataHub team

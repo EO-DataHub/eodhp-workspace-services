@@ -3,6 +3,7 @@ package appconfig
 import (
 	"bytes"
 	"errors"
+	"fmt"
 	"html/template"
 	"os"
 	"strings"
@@ -13,18 +14,61 @@ import (
 
 // Config holds all configuration details
 type Config struct {
-	Host       string           `yaml:"host"`
-	BasePath   string           `yaml:"basePath"`
-	DocsPath   string           `yaml:"docsPath"`
-	Accounts   AccountsConfig   `yaml:"accounts"`
-	Workspaces WorkspacesConfig `yaml:"workspaces"`
-	Database   DatabaseConfig   `yaml:"database"`
-	Pulsar     PulsarConfig     `yaml:"pulsar"`
-	Keycloak   KeycloakConfig   `yaml:"keycloak"`
-	AWS        AWSConfig        `yaml:"aws"`
-	Files      FilesConfig      `yaml:"files"`
-	Providers  ProvidersConfig  `yaml:"providers"`
-	PinSets    PinSetsConfig    `yaml:"pinSets"`
+	Host         string             `yaml:"host"`
+	BasePath     string             `yaml:"basePath"`
+	DocsPath     string             `yaml:"docsPath"`
+	Accounts     AccountsConfig     `yaml:"accounts"`
+	Workspaces   WorkspacesConfig   `yaml:"workspaces"`
+	Database     DatabaseConfig     `yaml:"database"`
+	Pulsar       PulsarConfig       `yaml:"pulsar"`
+	Keycloak     KeycloakConfig     `yaml:"keycloak"`
+	AWS          AWSConfig          `yaml:"aws"`
+	Files        FilesConfig        `yaml:"files"`
+	Providers    ProvidersConfig    `yaml:"providers"`
+	PinSets      PinSetsConfig      `yaml:"pinSets"`
+	CreditStatus CreditStatusConfig `yaml:"creditStatus"`
+}
+
+// DefaultCreditStatusSubscription is the subscription the credit status
+// consumer uses when none is configured.
+const DefaultCreditStatusSubscription = "workspace-services-credit-status"
+
+// CreditStatusConfig defines the credit status consumer settings.
+type CreditStatusConfig struct {
+	// Topic carries the workspace credit status transitions.
+	Topic string `yaml:"topic"`
+	// Subscription is the Pulsar subscription name.
+	Subscription string `yaml:"subscription"`
+	// CreditsURL is the link to the Credits page that the emails give.
+	CreditsURL string `yaml:"creditsUrl"`
+	// SendEmails turns sending on. When off, the consumer only logs the emails.
+	SendEmails bool `yaml:"sendEmails"`
+}
+
+// ValidateCreditStatus checks the settings the credit status consumer needs.
+// With sendEmails on, the emails need a sender address, or SES refuses every
+// one, and the Credits page link and the helpdesk address, or they go out with
+// a gap in the text.
+func (c *Config) ValidateCreditStatus() error {
+	var missing []string
+	if c.CreditStatus.Topic == "" {
+		missing = append(missing, "creditStatus.topic")
+	}
+	if c.CreditStatus.SendEmails {
+		if c.CreditStatus.CreditsURL == "" {
+			missing = append(missing, "creditStatus.creditsUrl")
+		}
+		if c.Accounts.ServiceAccountEmail == "" {
+			missing = append(missing, "accounts.serviceAccountEmail")
+		}
+		if c.Accounts.HelpdeskEmail == "" {
+			missing = append(missing, "accounts.helpdeskEmail")
+		}
+	}
+	if len(missing) > 0 {
+		return fmt.Errorf("not configured: %s", strings.Join(missing, ", "))
+	}
+	return nil
 }
 
 // PinSetsConfig defines pin set settings
@@ -137,6 +181,10 @@ func LoadConfig(path string) (*Config, error) {
 	if err := yaml.Unmarshal(buf.Bytes(), &config); err != nil {
 		log.Fatal().Err(err).Msg("failed to unmarshal config YAML")
 		return nil, err
+	}
+
+	if config.CreditStatus.Subscription == "" {
+		config.CreditStatus.Subscription = DefaultCreditStatusSubscription
 	}
 
 	// Not fatal: only setting a workspace category needs this, so the rest of the service can run
